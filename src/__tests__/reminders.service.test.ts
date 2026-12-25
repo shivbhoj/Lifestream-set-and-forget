@@ -305,7 +305,7 @@ describe('deleteReminder', () => {
     await deleteReminder('user-1', 'reminder-1');
 
     // supabase.from should have been called with 'audit_logs' before 'reminders'
-    const fromCalls = (supabase.from as jest.Mock).mock.calls.map((c: string[][]) => c[0]);
+    const fromCalls = (supabase.from as jest.Mock).mock.calls.map((c: string[]) => c[0]);
     const auditIdx = fromCalls.indexOf('audit_logs');
     const remindersDeleteIdx = fromCalls.lastIndexOf('reminders');
     expect(auditIdx).toBeLessThan(remindersDeleteIdx);

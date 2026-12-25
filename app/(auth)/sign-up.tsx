@@ -2,49 +2,94 @@ import { useState } from 'react';
 import {
   View,
   Text,
-  TextInput,
-  TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
-  Alert,
   ScrollView,
 } from 'react-native';
 import { Link } from 'expo-router';
 import { useAuth } from '../../src/hooks/useAuth';
-import { COLORS, SPACING, RADIUS, FONT } from '../../src/utils/theme';
+import {
+  AccessibleButton,
+  FormField,
+  Heading,
+  InlineAlert,
+} from '../../src/components';
+import { COLORS, SPACING, FONT } from '../../src/utils/theme';
+
+interface StatusMessage {
+  variant: 'error' | 'success';
+  title: string;
+  message: string;
+}
 
 export default function SignUpScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<StatusMessage | null>(null);
   const [loading, setLoading] = useState(false);
   const { signUp } = useAuth();
 
   async function handleSignUp() {
-    if (!name.trim() || !email.trim() || !password) {
-      Alert.alert('Missing fields', 'Please fill in all fields.');
+    const missingName = !name.trim();
+    const missingEmail = !email.trim();
+    const missingPassword = !password;
+
+    setNameError(missingName ? 'Please enter your name.' : null);
+    setEmailError(missingEmail ? 'Please enter your email.' : null);
+    setPasswordError(missingPassword ? 'Please enter a password.' : null);
+    setConfirmError(null);
+
+    if (missingName || missingEmail || missingPassword) {
+      setStatusMessage({
+        variant: 'error',
+        title: 'Missing fields',
+        message: 'Please fill in all fields.',
+      });
       return;
     }
+
     if (password !== confirm) {
-      Alert.alert('Password mismatch', 'Passwords do not match.');
+      setConfirmError('Passwords do not match.');
+      setStatusMessage({
+        variant: 'error',
+        title: 'Password mismatch',
+        message: 'Passwords do not match.',
+      });
       return;
     }
+
     if (password.length < 8) {
-      Alert.alert('Weak password', 'Password must be at least 8 characters.');
+      setPasswordError('Password must be at least 8 characters.');
+      setStatusMessage({
+        variant: 'error',
+        title: 'Weak password',
+        message: 'Password must be at least 8 characters.',
+      });
       return;
     }
+
+    setStatusMessage(null);
     setLoading(true);
     try {
       await signUp(email.trim().toLowerCase(), password, name.trim());
-      Alert.alert(
-        'Check your email',
-        'We sent you a confirmation link. Click it to activate your account.'
-      );
+      setStatusMessage({
+        variant: 'success',
+        title: 'Check your email',
+        message: 'We sent you a confirmation link. Click it to activate your account.',
+      });
     } catch (e: unknown) {
-      Alert.alert('Sign up failed', e instanceof Error ? e.message : 'Unknown error');
+      setStatusMessage({
+        variant: 'error',
+        title: 'Sign up failed',
+        message: e instanceof Error ? e.message : 'Unknown error',
+      });
     } finally {
       setLoading(false);
     }
@@ -60,74 +105,98 @@ export default function SignUpScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.header}>
-          <Text style={styles.logo}>Create Account</Text>
+          <Heading level={1} style={styles.logo}>
+            Create Account
+          </Heading>
           <Text style={styles.tagline}>Set it. Forget it. We&apos;ve got it.</Text>
         </View>
 
         <View style={styles.form}>
-          <Text style={styles.label}>Name</Text>
-          <TextInput
-            style={styles.input}
+          {statusMessage ? (
+            <InlineAlert
+              variant={statusMessage.variant}
+              title={statusMessage.title}
+              message={statusMessage.message}
+              onDismiss={() => setStatusMessage(null)}
+            />
+          ) : null}
+
+          <FormField
+            label="Name"
+            required
+            error={nameError}
             placeholder="Your name"
-            placeholderTextColor={COLORS.textMuted}
+            autoComplete="name"
             value={name}
-            onChangeText={setName}
+            onChangeText={(text) => {
+              setName(text);
+              if (nameError) setNameError(null);
+            }}
             editable={!loading}
           />
 
-          <Text style={styles.label}>Email</Text>
-          <TextInput
-            style={styles.input}
+          <FormField
+            label="Email"
+            required
+            error={emailError}
             placeholder="you@example.com"
-            placeholderTextColor={COLORS.textMuted}
             autoCapitalize="none"
             keyboardType="email-address"
+            autoComplete="email"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={(text) => {
+              setEmail(text);
+              if (emailError) setEmailError(null);
+            }}
             editable={!loading}
           />
 
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.input}
+          <FormField
+            label="Password"
+            required
+            error={passwordError}
             placeholder="Min. 8 characters"
-            placeholderTextColor={COLORS.textMuted}
             secureTextEntry
             value={password}
-            onChangeText={setPassword}
+            onChangeText={(text) => {
+              setPassword(text);
+              if (passwordError) setPasswordError(null);
+            }}
             editable={!loading}
           />
 
-          <Text style={styles.label}>Confirm Password</Text>
-          <TextInput
-            style={styles.input}
+          <FormField
+            label="Confirm Password"
+            required
+            error={confirmError}
             placeholder="••••••••"
-            placeholderTextColor={COLORS.textMuted}
             secureTextEntry
             value={confirm}
-            onChangeText={setConfirm}
+            onChangeText={(text) => {
+              setConfirm(text);
+              if (confirmError) setConfirmError(null);
+            }}
             editable={!loading}
           />
 
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
+          <AccessibleButton
+            variant="primary"
+            label="Create Account"
+            loading={loading}
             onPress={handleSignUp}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.buttonText}>Create Account</Text>
-            )}
-          </TouchableOpacity>
+            style={styles.button}
+          />
         </View>
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>Already have an account? </Text>
           <Link href="/(auth)/sign-in" asChild>
-            <TouchableOpacity>
-              <Text style={styles.link}>Sign In</Text>
-            </TouchableOpacity>
+            <AccessibleButton
+              accessibilityRole="link"
+              variant="link"
+              label="Sign In"
+              textStyle={styles.link}
+            />
           </Link>
         </View>
       </ScrollView>
@@ -163,40 +232,13 @@ const styles = StyleSheet.create({
   form: {
     gap: SPACING.xs,
   },
-  label: {
-    fontSize: FONT.sm,
-    fontWeight: '600',
-    color: COLORS.text,
-    marginBottom: 2,
-    marginTop: SPACING.sm,
-  },
-  input: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
-    fontSize: FONT.md,
-    color: COLORS.text,
-  },
   button: {
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.md,
     paddingVertical: 14,
-    alignItems: 'center',
     marginTop: SPACING.lg,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: FONT.md,
-    fontWeight: '700',
   },
   footer: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
     marginTop: SPACING.xl,
   },
