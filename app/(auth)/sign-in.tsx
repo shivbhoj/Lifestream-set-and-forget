@@ -2,34 +2,47 @@ import { useState } from 'react';
 import {
   View,
   Text,
-  TextInput,
-  TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { Link } from 'expo-router';
 import { useAuth } from '../../src/hooks/useAuth';
-import { COLORS, SPACING, RADIUS, FONT } from '../../src/utils/theme';
+import {
+  AccessibleButton,
+  FormField,
+  Heading,
+  InlineAlert,
+} from '../../src/components';
+import { COLORS, SPACING, FONT } from '../../src/utils/theme';
 
 export default function SignInScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { signIn } = useAuth();
 
   async function handleSignIn() {
-    if (!email.trim() || !password) {
-      Alert.alert('Missing fields', 'Please enter your email and password.');
+    const missingEmail = !email.trim();
+    const missingPassword = !password;
+
+    setEmailError(missingEmail ? 'Please enter your email.' : null);
+    setPasswordError(missingPassword ? 'Please enter your password.' : null);
+
+    if (missingEmail || missingPassword) {
+      setFormError('Please enter your email and password.');
       return;
     }
+
+    setFormError(null);
     setLoading(true);
     try {
       await signIn(email.trim().toLowerCase(), password);
     } catch (e: unknown) {
-      Alert.alert('Sign in failed', e instanceof Error ? e.message : 'Unknown error');
+      setFormError(e instanceof Error ? e.message : 'Sign in failed. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -43,55 +56,75 @@ export default function SignInScreen() {
       <View style={styles.inner}>
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.logo}>Lifestream</Text>
+          <Heading level={1} style={styles.logo}>
+            Lifestream
+          </Heading>
           <Text style={styles.tagline}>Your lifecycle, automated.</Text>
         </View>
 
         {/* Form */}
         <View style={styles.form}>
-          <Text style={styles.label}>Email</Text>
-          <TextInput
-            style={styles.input}
+          {formError ? (
+            <InlineAlert
+              variant="error"
+              title="Sign in failed"
+              message={formError}
+              onDismiss={() => setFormError(null)}
+            />
+          ) : null}
+
+          <FormField
+            label="Email"
+            required
+            error={emailError}
             placeholder="you@example.com"
-            placeholderTextColor={COLORS.textMuted}
             autoCapitalize="none"
             keyboardType="email-address"
+            autoComplete="email"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={(text) => {
+              setEmail(text);
+              if (emailError) setEmailError(null);
+              if (formError) setFormError(null);
+            }}
             editable={!loading}
           />
 
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.input}
+          <FormField
+            label="Password"
+            required
+            error={passwordError}
             placeholder="••••••••"
-            placeholderTextColor={COLORS.textMuted}
             secureTextEntry
+            autoComplete="password"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={(text) => {
+              setPassword(text);
+              if (passwordError) setPasswordError(null);
+              if (formError) setFormError(null);
+            }}
             editable={!loading}
           />
 
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
+          <AccessibleButton
+            variant="primary"
+            label="Sign In"
+            loading={loading}
             onPress={handleSignIn}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.buttonText}>Sign In</Text>
-            )}
-          </TouchableOpacity>
+            style={styles.button}
+          />
         </View>
 
         {/* Footer */}
         <View style={styles.footer}>
           <Text style={styles.footerText}>Don&apos;t have an account? </Text>
           <Link href="/(auth)/sign-up" asChild>
-            <TouchableOpacity>
-              <Text style={styles.link}>Sign Up</Text>
-            </TouchableOpacity>
+            <AccessibleButton
+              accessibilityRole="link"
+              variant="link"
+              label="Sign Up"
+              textStyle={styles.link}
+            />
           </Link>
         </View>
       </View>
@@ -127,40 +160,13 @@ const styles = StyleSheet.create({
   form: {
     gap: SPACING.xs,
   },
-  label: {
-    fontSize: FONT.sm,
-    fontWeight: '600',
-    color: COLORS.text,
-    marginBottom: 2,
-    marginTop: SPACING.sm,
-  },
-  input: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
-    fontSize: FONT.md,
-    color: COLORS.text,
-  },
   button: {
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.md,
     paddingVertical: 14,
-    alignItems: 'center',
     marginTop: SPACING.lg,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: FONT.md,
-    fontWeight: '700',
   },
   footer: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
     marginTop: SPACING.xl,
   },

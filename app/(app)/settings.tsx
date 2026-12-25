@@ -1,29 +1,45 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Switch,
-  TouchableOpacity,
-  Alert,
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
 import { useAuth } from '../../src/hooks/useAuth';
 import { useNotifications } from '../../src/hooks/useNotifications';
 import { supabase } from '../../src/lib/supabase';
+import {
+  AccessibleButton,
+  AccessibleModal,
+  Heading,
+  InlineAlert,
+  type InlineAlertVariant,
+} from '../../src/components';
 import { COLORS, SPACING, RADIUS, FONT } from '../../src/utils/theme';
+
+interface SettingsStatus {
+  variant: InlineAlertVariant;
+  title: string;
+  message: string;
+}
 
 export default function SettingsScreen() {
   const { user, profile, signOut, refreshProfile } = useAuth();
   const { requestPermissions, cancelAll } = useNotifications();
   const [saving, setSaving] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<SettingsStatus | null>(null);
+  const clearTriggerRef = useRef<{ focus?: () => void } | null>(null);
 
   const escalationEnabled = profile?.escalation_enabled ?? true;
 
   async function toggleEscalation(val: boolean) {
     if (!user) return;
     setSaving(true);
+    setStatusMessage(null);
     try {
       await supabase
         .from('profiles')
@@ -31,7 +47,11 @@ export default function SettingsScreen() {
         .eq('id', user.id);
       await refreshProfile();
     } catch {
-      Alert.alert('Error', 'Could not update setting.');
+      setStatusMessage({
+        variant: 'error',
+        title: 'Error',
+        message: 'Could not update setting.',
+      });
     } finally {
       setSaving(false);
     }
@@ -39,39 +59,63 @@ export default function SettingsScreen() {
 
   async function handleRequestNotifications() {
     const granted = await requestPermissions();
-    Alert.alert(
-      granted ? 'Notifications enabled' : 'Notifications blocked',
+    setStatusMessage(
       granted
-        ? 'You will receive reminder notifications.'
-        : 'Go to your device Settings to enable notifications for Lifestream.'
+        ? {
+            variant: 'success',
+            title: 'Notifications enabled',
+            message: 'You will receive reminder notifications.',
+          }
+        : {
+            variant: 'warning',
+            title: 'Notifications blocked',
+            message: 'Go to your device Settings to enable notifications for Lifestream.',
+          }
     );
   }
 
-  async function handleClearAll() {
-    Alert.alert(
-      'Clear all notifications?',
-      'All scheduled reminders will be cleared from your device. Your reminder data is safe.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear',
-          style: 'destructive',
-          onPress: async () => {
-            await cancelAll();
-            Alert.alert('Done', 'All scheduled notifications cleared.');
-          },
-        },
-      ]
-    );
+  async function handleConfirmClearAll() {
+    setClearing(true);
+    try {
+      await cancelAll();
+      setShowClearConfirm(false);
+      setStatusMessage({
+        variant: 'success',
+        title: 'Done',
+        message: 'All scheduled notifications cleared.',
+      });
+    } catch {
+      setShowClearConfirm(false);
+      setStatusMessage({
+        variant: 'error',
+        title: 'Error',
+        message: 'Could not clear scheduled notifications.',
+      });
+    } finally {
+      setClearing(false);
+    }
   }
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.pageTitle}>Settings</Text>
+      <Heading level={1} style={styles.pageTitle}>
+        Settings
+      </Heading>
+
+      {statusMessage ? (
+        <InlineAlert
+          variant={statusMessage.variant}
+          title={statusMessage.title}
+          message={statusMessage.message}
+          onDismiss={() => setStatusMessage(null)}
+        />
+      ) : null}
 
       {/* Account */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Account</Text>
+        <Heading level={2} style={styles.sectionTitle}>
+          Account
+        </Heading>
         <View style={styles.card}>
           <View style={styles.row}>
             <View>
@@ -81,17 +125,28 @@ export default function SettingsScreen() {
           </View>
           <View style={styles.divider} />
           <Text style={styles.rowValue}>
-            {profile?.subscription === 'pro' ? '⭐ Pro' : 'Free plan'}
+            {profile?.subscription === 'pro' ? (
+              <>
+                <Text accessibilityElementsHidden={true} importantForAccessibility="no">
+                  ⭐{' '}
+                </Text>
+                Pro
+              </>
+            ) : (
+              'Free plan'
+            )}
           </Text>
         </View>
       </View>
 
       {/* Notifications */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Notifications</Text>
+        <Heading level={2} style={styles.sectionTitle}>
+          Notifications
+        </Heading>
         <View style={styles.card}>
           <View style={styles.switchRow}>
-            <View>
+            <View style={styles.switchLabelGroup}>
               <Text style={styles.rowLabel}>Escalating nudges</Text>
               <Text style={styles.rowSub}>
                 Increase urgency when you keep snoozing
@@ -105,26 +160,48 @@ export default function SettingsScreen() {
                 onValueChange={toggleEscalation}
                 trackColor={{ false: COLORS.border, true: COLORS.primary }}
                 thumbColor="#fff"
+                accessibilityRole="switch"
+                accessibilityLabel="Escalating nudges"
+                accessibilityState={{ checked: escalationEnabled }}
               />
             )}
           </View>
           <View style={styles.divider} />
-          <TouchableOpacity style={styles.row} onPress={handleRequestNotifications}>
+          <AccessibleButton
+            accessibilityLabel="Enable notifications"
+            style={styles.rowButton}
+            onPress={handleRequestNotifications}
+          >
             <Text style={styles.rowLabel}>Enable notifications</Text>
-            <Text style={styles.rowChevron}>›</Text>
-          </TouchableOpacity>
+            <Text
+              style={styles.rowChevron}
+              accessibilityElementsHidden={true}
+              importantForAccessibility="no"
+            >
+              ›
+            </Text>
+          </AccessibleButton>
           <View style={styles.divider} />
-          <TouchableOpacity style={styles.row} onPress={handleClearAll}>
+          <AccessibleButton
+            ref={(node) => {
+              clearTriggerRef.current = node as unknown as { focus?: () => void } | null;
+            }}
+            accessibilityLabel="Clear all scheduled notifications"
+            style={styles.rowButton}
+            onPress={() => setShowClearConfirm(true)}
+          >
             <Text style={[styles.rowLabel, { color: COLORS.danger }]}>
               Clear all scheduled notifications
             </Text>
-          </TouchableOpacity>
+          </AccessibleButton>
         </View>
       </View>
 
       {/* Quiet hours info */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Quiet Hours</Text>
+        <Heading level={2} style={styles.sectionTitle}>
+          Quiet Hours
+        </Heading>
         <View style={styles.card}>
           <View style={styles.row}>
             <Text style={styles.rowLabel}>No notifications between</Text>
@@ -140,11 +217,36 @@ export default function SettingsScreen() {
       </View>
 
       {/* Sign out */}
-      <TouchableOpacity style={styles.signOutButton} onPress={signOut}>
-        <Text style={styles.signOutText}>Sign Out</Text>
-      </TouchableOpacity>
+      <AccessibleButton
+        label="Sign Out"
+        style={styles.signOutButton}
+        textStyle={styles.signOutText}
+        onPress={signOut}
+      />
 
       <Text style={styles.version}>Lifestream v1.0.0 · Phase 1 Alpha</Text>
+
+      {/* Clear notifications confirmation modal */}
+      <AccessibleModal
+        visible={showClearConfirm}
+        onClose={() => setShowClearConfirm(false)}
+        title="Clear all notifications?"
+        description="All scheduled reminders will be cleared from your device. Your reminder data is safe."
+        triggerRef={clearTriggerRef}
+      >
+        <AccessibleButton
+          variant="danger"
+          label="Clear"
+          loading={clearing}
+          onPress={handleConfirmClearAll}
+        />
+        <AccessibleButton
+          variant="ghost"
+          label="Cancel"
+          disabled={clearing}
+          onPress={() => setShowClearConfirm(false)}
+        />
+      </AccessibleModal>
     </ScrollView>
   );
 }
@@ -189,11 +291,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: SPACING.md,
   },
+  rowButton: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: SPACING.md,
+    width: '100%',
+  },
   switchRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     padding: SPACING.md,
+  },
+  switchLabelGroup: {
+    flex: 1,
+    marginRight: SPACING.md,
   },
   rowLabel: {
     fontSize: FONT.md,
@@ -229,7 +342,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.dangerLight,
     borderRadius: RADIUS.md,
     paddingVertical: 14,
-    alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.danger,
   },

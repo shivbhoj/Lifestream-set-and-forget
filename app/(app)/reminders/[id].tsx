@@ -1,21 +1,34 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
-  TextInput,
-  TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
   ActivityIndicator,
-  Modal,
   Platform,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useAuth } from '../../../src/hooks/useAuth';
-import { getReminder, updateReminder, completeReminder, snoozeReminder, deleteReminder } from '../../../src/services/reminders';
-import { scheduleAllNotifications, cancelReminderNotifications } from '../../../src/services/notifications';
+import {
+  getReminder,
+  updateReminder,
+  completeReminder,
+  snoozeReminder,
+  deleteReminder,
+} from '../../../src/services/reminders';
+import {
+  scheduleAllNotifications,
+  cancelReminderNotifications,
+} from '../../../src/services/notifications';
+import {
+  AccessibleButton,
+  AccessibleModal,
+  FormField,
+  Heading,
+  InlineAlert,
+  SelectableChip,
+} from '../../../src/components';
 import type { Reminder, ReminderCategory } from '../../../src/types';
 import { CATEGORY_ICONS, CATEGORY_LABELS, ALL_CATEGORIES } from '../../../src/types';
 import { relativeDateLabel, formatDateLong } from '../../../src/utils/dates';
@@ -37,7 +50,14 @@ export default function ReminderDetailScreen() {
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [showSnoozeModal, setShowSnoozeModal] = useState(false);
+  const [showCompleteConfirm, setShowCompleteConfirm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [titleError, setTitleError] = useState<string | null>(null);
+
+  const completeTriggerRef = useRef<{ focus?: () => void } | null>(null);
+  const snoozeTriggerRef = useRef<{ focus?: () => void } | null>(null);
+  const deleteTriggerRef = useRef<{ focus?: () => void } | null>(null);
 
   // Editable fields
   const [title, setTitle] = useState('');
@@ -50,6 +70,7 @@ export default function ReminderDetailScreen() {
   const fetchReminder = useCallback(async () => {
     if (!id) return;
     setLoading(true);
+    setStatusError(null);
     try {
       const r = await getReminder(id);
       setReminder(r);
@@ -59,17 +80,25 @@ export default function ReminderDetailScreen() {
       setExpirationDate(new Date(r.expiration_date));
       setTagsInput(r.tags.join(', '));
     } catch {
-      Alert.alert('Error', 'Could not load reminder.');
-      router.back();
+      setStatusError('Could not load reminder.');
     } finally {
       setLoading(false);
     }
-  }, [id, router]);
+  }, [id]);
 
-  useEffect(() => { fetchReminder(); }, [fetchReminder]);
+  useEffect(() => {
+    fetchReminder();
+  }, [fetchReminder]);
 
   async function handleSave() {
-    if (!user || !id || !title.trim()) return;
+    if (!title.trim()) {
+      setTitleError('Please enter a title for your reminder.');
+      setStatusError('Please enter a title for your reminder.');
+      return;
+    }
+    if (!user || !id) return;
+    setTitleError(null);
+    setStatusError(null);
     const tags = tagsInput.split(',').map((t) => t.trim()).filter(Boolean);
     setSaving(true);
     try {
@@ -85,42 +114,37 @@ export default function ReminderDetailScreen() {
       await scheduleAllNotifications(updated);
       setEditing(false);
     } catch (e: unknown) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Could not save changes');
+      setStatusError(e instanceof Error ? e.message : 'Could not save changes');
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleComplete() {
+  async function handleConfirmComplete() {
     if (!user || !id) return;
-    Alert.alert('Mark as completed?', 'This will move the reminder to your archive.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Complete',
-        onPress: async () => {
-          setSaving(true);
-          try {
-            await completeReminder(user.id, id);
-            await cancelReminderNotifications(id);
-            router.back();
-          } catch (e: unknown) {
-            Alert.alert('Error', e instanceof Error ? e.message : 'Failed');
-            setSaving(false);
-          }
-        },
-      },
-    ]);
+    setShowCompleteConfirm(false);
+    setStatusError(null);
+    setSaving(true);
+    try {
+      await completeReminder(user.id, id);
+      await cancelReminderNotifications(id);
+      router.back();
+    } catch (e: unknown) {
+      setStatusError(e instanceof Error ? e.message : 'Could not mark reminder as completed');
+      setSaving(false);
+    }
   }
 
   async function handleSnooze(hours: number) {
     if (!user || !id) return;
     setShowSnoozeModal(false);
+    setStatusError(null);
     setSaving(true);
     try {
       const updated = await snoozeReminder(user.id, id, hours);
       setReminder(updated);
     } catch (e: unknown) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Could not snooze');
+      setStatusError(e instanceof Error ? e.message : 'Could not snooze');
     } finally {
       setSaving(false);
     }
@@ -129,13 +153,14 @@ export default function ReminderDetailScreen() {
   async function handleDelete() {
     if (!user || !id) return;
     setShowDeleteConfirm(false);
+    setStatusError(null);
     setSaving(true);
     try {
       await cancelReminderNotifications(id);
       await deleteReminder(user.id, id);
       router.back();
     } catch (e: unknown) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Could not delete');
+      setStatusError(e instanceof Error ? e.message : 'Could not delete');
       setSaving(false);
     }
   }
@@ -153,112 +178,149 @@ export default function ReminderDetailScreen() {
     );
   }
 
-  if (!reminder) return null;
+  if (!reminder) {
+    return (
+      <View style={styles.errorContainer}>
+        {statusError ? (
+          <InlineAlert variant="error" title="Error" message={statusError} />
+        ) : null}
+        <AccessibleButton
+          variant="primary"
+          label="Go Back"
+          onPress={() => router.back()}
+        />
+      </View>
+    );
+  }
 
   const isOverdue = new Date(reminder.expiration_date) < new Date();
   const escalationWarning =
     reminder.snooze_count > 0 && reminder.snooze_count >= reminder.max_snoozes - 1;
+  const formattedExpirationDate = expirationDate.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const maxSnoozesReached = reminder.snooze_count >= reminder.max_snoozes;
 
   return (
     <View style={styles.container}>
       {/* Nav */}
       <View style={styles.nav}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.navBack}>
+        <AccessibleButton
+          variant="ghost"
+          accessibilityLabel="Back"
+          onPress={() => router.back()}
+          style={styles.navBack}
+        >
           <Text style={styles.navBackText}>‹ Back</Text>
-        </TouchableOpacity>
-        <Text style={styles.navTitle} numberOfLines={1}>
+        </AccessibleButton>
+        <Heading level={1} style={styles.navTitle} numberOfLines={1}>
           {editing ? 'Edit Reminder' : reminder.title}
-        </Text>
+        </Heading>
         {editing ? (
-          <TouchableOpacity
+          <AccessibleButton
+            variant="ghost"
+            label="Save"
+            loading={saving}
+            disabled={!title.trim()}
             onPress={handleSave}
-            disabled={saving || !title.trim()}
-            style={[styles.navAction, (!title.trim() || saving) && { opacity: 0.4 }]}
-          >
-            {saving ? <ActivityIndicator color={COLORS.primary} size="small" /> : (
-              <Text style={styles.navActionText}>Save</Text>
-            )}
-          </TouchableOpacity>
+            style={styles.navAction}
+            textStyle={styles.navActionText}
+          />
         ) : (
-          <TouchableOpacity
+          <AccessibleButton
+            variant="ghost"
+            label="Edit"
             onPress={() => setEditing(true)}
             style={styles.navAction}
-          >
-            <Text style={styles.navActionText}>Edit</Text>
-          </TouchableOpacity>
+            textStyle={styles.navActionText}
+          />
         )}
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Status banner */}
+        {/* Status banners */}
+        {statusError ? (
+          <InlineAlert
+            variant="error"
+            title="Error"
+            message={statusError}
+            onDismiss={() => setStatusError(null)}
+          />
+        ) : null}
         {isOverdue && (
-          <View style={styles.overdueBanner}>
-            <Text style={styles.overdueText}>🔴 This reminder is overdue</Text>
-          </View>
+          <InlineAlert
+            variant="error"
+            message="This reminder is overdue"
+          />
         )}
         {escalationWarning && (
-          <View style={styles.warningBanner}>
-            <Text style={styles.warningText}>
-              ⚠️ You&apos;ve snoozed this {reminder.snooze_count}×. One more snooze = escalation.
-            </Text>
-          </View>
+          <InlineAlert
+            variant="warning"
+            message={`You've snoozed this ${reminder.snooze_count}×. One more snooze = escalation.`}
+          />
         )}
 
         {editing ? (
           /* ---- Edit mode ---- */
           <View style={styles.editForm}>
-            <Text style={styles.label}>Title *</Text>
-            <TextInput
-              style={styles.input}
+            <FormField
+              label="Title"
+              required
+              error={titleError}
               value={title}
-              onChangeText={setTitle}
+              onChangeText={(text) => {
+                setTitle(text);
+                if (titleError) setTitleError(null);
+              }}
               maxLength={120}
               editable={!saving}
             />
 
-            <Text style={styles.label}>Category</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={styles.categoryRow}>
-                {ALL_CATEGORIES.map((cat) => (
-                  <TouchableOpacity
-                    key={cat}
-                    style={[styles.categoryChip, category === cat && styles.categoryChipSelected]}
-                    onPress={() => setCategory(cat)}
-                  >
-                    <Text style={styles.catIcon}>{CATEGORY_ICONS[cat]}</Text>
-                    <Text style={[styles.catLabel, category === cat && styles.catLabelSelected]}>
-                      {CATEGORY_LABELS[cat]}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </ScrollView>
+            <View style={styles.field}>
+              <Text style={styles.label}>Category</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.categoryRow}>
+                  {ALL_CATEGORIES.map((cat) => (
+                    <SelectableChip
+                      key={cat}
+                      icon={CATEGORY_ICONS[cat]}
+                      label={CATEGORY_LABELS[cat]}
+                      selected={category === cat}
+                      onPress={() => setCategory(cat)}
+                    />
+                  ))}
+                </View>
+              </ScrollView>
+            </View>
 
-            <Text style={styles.label}>Expiration Date</Text>
-            <TouchableOpacity
-              style={styles.dateButton}
-              onPress={() => setShowDatePicker(true)}
-            >
-              <Text style={styles.dateButtonText}>
-                {expirationDate.toLocaleDateString('en-US', {
-                  month: 'long', day: 'numeric', year: 'numeric',
-                })}
-              </Text>
-              <Text>📅</Text>
-            </TouchableOpacity>
-            {(showDatePicker || Platform.OS === 'ios') && editing && (
-              <DateTimePicker
-                value={expirationDate}
-                mode="date"
-                display={Platform.OS === 'ios' ? 'inline' : 'default'}
-                minimumDate={new Date()}
-                onChange={onDateChange}
-              />
-            )}
+            <View style={styles.field}>
+              <Text style={styles.label}>Expiration Date</Text>
+              <AccessibleButton
+                accessibilityLabel={`Expiration Date: ${formattedExpirationDate}`}
+                accessibilityHint="Opens date picker"
+                style={styles.dateButton}
+                onPress={() => setShowDatePicker(true)}
+              >
+                <Text style={styles.dateButtonText}>{formattedExpirationDate}</Text>
+                <Text accessibilityElementsHidden={true} importantForAccessibility="no">
+                  📅
+                </Text>
+              </AccessibleButton>
+              {(showDatePicker || Platform.OS === 'ios') && editing && (
+                <DateTimePicker
+                  value={expirationDate}
+                  mode="date"
+                  display={Platform.OS === 'ios' ? 'inline' : 'default'}
+                  minimumDate={new Date()}
+                  onChange={onDateChange}
+                />
+              )}
+            </View>
 
-            <Text style={styles.label}>Description</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
+            <FormField
+              label="Description"
               value={description}
               onChangeText={setDescription}
               multiline
@@ -266,9 +328,8 @@ export default function ReminderDetailScreen() {
               editable={!saving}
             />
 
-            <Text style={styles.label}>Tags (comma-separated)</Text>
-            <TextInput
-              style={styles.input}
+            <FormField
+              label="Tags (comma-separated)"
               value={tagsInput}
               onChangeText={setTagsInput}
               autoCapitalize="none"
@@ -279,9 +340,17 @@ export default function ReminderDetailScreen() {
           /* ---- View mode ---- */
           <View style={styles.detailView}>
             <View style={styles.detailHeader}>
-              <Text style={styles.detailIcon}>{CATEGORY_ICONS[reminder.category]}</Text>
+              <Text
+                style={styles.detailIcon}
+                accessibilityElementsHidden={true}
+                importantForAccessibility="no"
+              >
+                {CATEGORY_ICONS[reminder.category]}
+              </Text>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailTitle}>{reminder.title}</Text>
+                <Heading level={2} style={styles.detailTitle}>
+                  {reminder.title}
+                </Heading>
                 <Text style={styles.detailCategory}>{CATEGORY_LABELS[reminder.category]}</Text>
               </View>
             </View>
@@ -328,89 +397,134 @@ export default function ReminderDetailScreen() {
         {/* Actions */}
         {!editing && (
           <View style={styles.actions}>
-            <TouchableOpacity
+            <AccessibleButton
+              ref={(node) => {
+                completeTriggerRef.current = node as unknown as { focus?: () => void } | null;
+              }}
+              accessibilityLabel="Mark Complete"
               style={styles.actionComplete}
-              onPress={handleComplete}
+              onPress={() => setShowCompleteConfirm(true)}
               disabled={saving}
             >
-              <Text style={styles.actionCompleteText}>✅ Mark Complete</Text>
-            </TouchableOpacity>
+              <Text style={styles.actionCompleteText}>
+                <Text accessibilityElementsHidden={true} importantForAccessibility="no">
+                  ✅{' '}
+                </Text>
+                Mark Complete
+              </Text>
+            </AccessibleButton>
 
-            <TouchableOpacity
+            <AccessibleButton
+              ref={(node) => {
+                snoozeTriggerRef.current = node as unknown as { focus?: () => void } | null;
+              }}
+              accessibilityLabel={maxSnoozesReached ? 'Max snoozes reached' : 'Snooze'}
               style={styles.actionSnooze}
               onPress={() => setShowSnoozeModal(true)}
-              disabled={saving || reminder.snooze_count >= reminder.max_snoozes}
+              disabled={saving || maxSnoozesReached}
             >
               <Text style={styles.actionSnoozeText}>
-                {reminder.snooze_count >= reminder.max_snoozes
-                  ? '🔔 Max snoozes reached'
-                  : '😴 Snooze'}
+                <Text accessibilityElementsHidden={true} importantForAccessibility="no">
+                  {maxSnoozesReached ? '🔔 ' : '😴 '}
+                </Text>
+                {maxSnoozesReached ? 'Max snoozes reached' : 'Snooze'}
               </Text>
-            </TouchableOpacity>
+            </AccessibleButton>
 
-            <TouchableOpacity
+            <AccessibleButton
+              ref={(node) => {
+                deleteTriggerRef.current = node as unknown as { focus?: () => void } | null;
+              }}
+              accessibilityLabel="Delete"
               style={styles.actionDelete}
               onPress={() => setShowDeleteConfirm(true)}
               disabled={saving}
             >
-              <Text style={styles.actionDeleteText}>🗑 Delete</Text>
-            </TouchableOpacity>
+              <Text style={styles.actionDeleteText}>
+                <Text accessibilityElementsHidden={true} importantForAccessibility="no">
+                  🗑{' '}
+                </Text>
+                Delete
+              </Text>
+            </AccessibleButton>
           </View>
         )}
       </ScrollView>
 
-      {/* Snooze modal */}
-      <Modal
-        visible={showSnoozeModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowSnoozeModal(false)}
+      {/* Complete confirm modal */}
+      <AccessibleModal
+        visible={showCompleteConfirm}
+        onClose={() => setShowCompleteConfirm(false)}
+        title="Mark as completed?"
+        description="This will move the reminder to your archive."
+        animationType="fade"
+        triggerRef={completeTriggerRef}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Snooze until…</Text>
-            {SNOOZE_OPTIONS.map((opt) => (
-              <TouchableOpacity
-                key={opt.hours}
-                style={styles.modalOption}
-                onPress={() => handleSnooze(opt.hours)}
-              >
-                <Text style={styles.modalOptionText}>{opt.label}</Text>
-              </TouchableOpacity>
-            ))}
-            <TouchableOpacity
-              style={styles.modalCancel}
-              onPress={() => setShowSnoozeModal(false)}
-            >
-              <Text style={styles.modalCancelText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        <AccessibleButton
+          style={styles.actionComplete}
+          label="Complete"
+          textStyle={styles.actionCompleteText}
+          onPress={handleConfirmComplete}
+        />
+        <AccessibleButton
+          variant="ghost"
+          label="Cancel"
+          style={styles.modalCancel}
+          textStyle={styles.modalCancelText}
+          onPress={() => setShowCompleteConfirm(false)}
+        />
+      </AccessibleModal>
+
+      {/* Snooze modal */}
+      <AccessibleModal
+        visible={showSnoozeModal}
+        onClose={() => setShowSnoozeModal(false)}
+        title="Snooze until…"
+        animationType="slide"
+        triggerRef={snoozeTriggerRef}
+      >
+        {SNOOZE_OPTIONS.map((opt) => (
+          <AccessibleButton
+            key={opt.hours}
+            label={opt.label}
+            style={styles.modalOption}
+            textStyle={styles.modalOptionText}
+            onPress={() => handleSnooze(opt.hours)}
+          />
+        ))}
+        <AccessibleButton
+          variant="ghost"
+          label="Cancel"
+          style={styles.modalCancel}
+          textStyle={styles.modalCancelText}
+          onPress={() => setShowSnoozeModal(false)}
+        />
+      </AccessibleModal>
 
       {/* Delete confirm modal */}
-      <Modal
+      <AccessibleModal
         visible={showDeleteConfirm}
-        transparent
+        onClose={() => setShowDeleteConfirm(false)}
+        title="Delete this reminder?"
+        description="This cannot be undone."
         animationType="fade"
-        onRequestClose={() => setShowDeleteConfirm(false)}
+        triggerRef={deleteTriggerRef}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Delete this reminder?</Text>
-            <Text style={styles.modalBody}>This cannot be undone.</Text>
-            <TouchableOpacity style={styles.modalDelete} onPress={handleDelete}>
-              <Text style={styles.modalDeleteText}>Delete</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.modalCancel}
-              onPress={() => setShowDeleteConfirm(false)}
-            >
-              <Text style={styles.modalCancelText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        <AccessibleButton
+          variant="danger"
+          label="Delete"
+          style={styles.modalDelete}
+          textStyle={styles.modalDeleteText}
+          onPress={handleDelete}
+        />
+        <AccessibleButton
+          variant="ghost"
+          label="Cancel"
+          style={styles.modalCancel}
+          textStyle={styles.modalCancelText}
+          onPress={() => setShowDeleteConfirm(false)}
+        />
+      </AccessibleModal>
     </View>
   );
 }
@@ -418,6 +532,7 @@ export default function ReminderDetailScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
   centerContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  errorContainer: { flex: 1, justifyContent: 'center', padding: SPACING.lg, gap: SPACING.md, backgroundColor: COLORS.background },
   nav: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -429,16 +544,12 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  navBack: { minWidth: 60 },
+  navBack: { minWidth: 60, alignItems: 'flex-start', paddingHorizontal: 0 },
   navBackText: { fontSize: FONT.md, color: COLORS.primary },
   navTitle: { fontSize: FONT.lg, fontWeight: '700', color: COLORS.text, flex: 1, textAlign: 'center' },
-  navAction: { minWidth: 60, alignItems: 'flex-end' },
+  navAction: { minWidth: 60, alignItems: 'flex-end', paddingHorizontal: 0 },
   navActionText: { fontSize: FONT.md, fontWeight: '700', color: COLORS.primary },
   content: { padding: SPACING.lg, gap: SPACING.md },
-  overdueBanner: { backgroundColor: COLORS.dangerLight, borderRadius: RADIUS.md, padding: SPACING.md },
-  overdueText: { color: COLORS.danger, fontWeight: '700', fontSize: FONT.sm },
-  warningBanner: { backgroundColor: COLORS.warningLight, borderRadius: RADIUS.md, padding: SPACING.md },
-  warningText: { color: COLORS.warning, fontWeight: '600', fontSize: FONT.sm },
   detailView: { gap: SPACING.md },
   detailHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, marginBottom: SPACING.sm },
   detailIcon: { fontSize: 40 },
@@ -453,15 +564,9 @@ const styles = StyleSheet.create({
   tag: { backgroundColor: COLORS.primaryLight, borderRadius: RADIUS.full, paddingHorizontal: 10, paddingVertical: 4 },
   tagText: { fontSize: 12, color: COLORS.primary, fontWeight: '600' },
   editForm: { gap: SPACING.md },
+  field: { gap: SPACING.xs },
   label: { fontSize: FONT.sm, fontWeight: '600', color: COLORS.text },
-  input: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, paddingHorizontal: SPACING.md, paddingVertical: 12, fontSize: FONT.md, color: COLORS.text },
-  textArea: { minHeight: 80, textAlignVertical: 'top' },
   categoryRow: { flexDirection: 'row', gap: SPACING.sm, paddingVertical: SPACING.xs },
-  categoryChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, borderRadius: RADIUS.full, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: COLORS.surface },
-  categoryChipSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryLight },
-  catIcon: { fontSize: 16 },
-  catLabel: { fontSize: FONT.sm, fontWeight: '600', color: COLORS.textMuted },
-  catLabelSelected: { color: COLORS.primary },
   dateButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, paddingHorizontal: SPACING.md, paddingVertical: 12 },
   dateButtonText: { fontSize: FONT.md, color: COLORS.text },
   actions: { gap: SPACING.sm, marginTop: SPACING.lg },
@@ -471,10 +576,6 @@ const styles = StyleSheet.create({
   actionSnoozeText: { color: COLORS.warning, fontWeight: '700', fontSize: FONT.md },
   actionDelete: { backgroundColor: COLORS.dangerLight, borderRadius: RADIUS.md, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: COLORS.danger },
   actionDeleteText: { color: COLORS.danger, fontWeight: '700', fontSize: FONT.md },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  modalSheet: { backgroundColor: COLORS.surface, borderTopLeftRadius: RADIUS.lg, borderTopRightRadius: RADIUS.lg, padding: SPACING.lg, gap: SPACING.sm },
-  modalTitle: { fontSize: FONT.lg, fontWeight: '800', color: COLORS.text, marginBottom: SPACING.sm },
-  modalBody: { fontSize: FONT.md, color: COLORS.textMuted, marginBottom: SPACING.sm },
   modalOption: { paddingVertical: 14, borderRadius: RADIUS.md, backgroundColor: COLORS.background, alignItems: 'center' },
   modalOptionText: { fontSize: FONT.md, fontWeight: '600', color: COLORS.text },
   modalDelete: { paddingVertical: 14, borderRadius: RADIUS.md, backgroundColor: COLORS.danger, alignItems: 'center' },

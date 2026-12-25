@@ -10,6 +10,7 @@ import {
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/hooks/useAuth';
 import { useReminders } from '../../src/hooks/useReminders';
+import { AccessibleButton, Heading } from '../../src/components';
 import type { Reminder, ReminderSection } from '../../src/types';
 import { CATEGORY_ICONS } from '../../src/types';
 import { relativeDateLabel, formatDate } from '../../src/utils/dates';
@@ -26,19 +27,26 @@ export default function DashboardScreen() {
     <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <View>
-          <Text style={styles.greeting}>
-            Hey, {profile?.display_name?.split(' ')[0] ?? 'there'} 👋
-          </Text>
+        <View style={styles.headerText}>
+          <Heading level={1} style={styles.greeting}>
+            Hey, {profile?.display_name?.split(' ')[0] ?? 'there'}{' '}
+            <Text accessibilityElementsHidden={true} importantForAccessibility="no">
+              👋
+            </Text>
+          </Heading>
           <Text style={styles.subtitle}>
             {totalActive === 0
               ? 'All clear — nothing due soon!'
               : `${totalActive} active reminder${totalActive > 1 ? 's' : ''}`}
           </Text>
         </View>
-        <TouchableOpacity onPress={signOut} style={styles.signOutBtn}>
-          <Text style={styles.signOutText}>Sign out</Text>
-        </TouchableOpacity>
+        <AccessibleButton
+          variant="ghost"
+          label="Sign out"
+          onPress={signOut}
+          style={styles.signOutBtn}
+          textStyle={styles.signOutText}
+        />
       </View>
 
       {loading && sections.length === 0 ? (
@@ -73,9 +81,17 @@ export default function DashboardScreen() {
       <TouchableOpacity
         style={styles.fab}
         onPress={() => router.push('/(app)/reminders/new')}
+        accessibilityRole="button"
         accessibilityLabel="Add reminder"
+        accessibilityHint="Opens the form to create a new reminder"
       >
-        <Text style={styles.fabIcon}>+</Text>
+        <Text
+          style={styles.fabIcon}
+          accessibilityElementsHidden={true}
+          importantForAccessibility="no"
+        >
+          +
+        </Text>
       </TouchableOpacity>
     </View>
   );
@@ -85,9 +101,17 @@ function SectionHeader({ section }: { section: ReminderSection }) {
   const isOverdue = section.type === 'overdue';
   return (
     <View style={[styles.sectionHeader, isOverdue && styles.sectionHeaderOverdue]}>
-      <Text style={[styles.sectionTitle, isOverdue && styles.sectionTitleOverdue]}>
-        {isOverdue ? '🔴 ' : ''}{section.title}
-      </Text>
+      <Heading
+        level={2}
+        style={[styles.sectionTitle, isOverdue && styles.sectionTitleOverdue]}
+      >
+        {isOverdue ? (
+          <Text accessibilityElementsHidden={true} importantForAccessibility="no">
+            🔴{' '}
+          </Text>
+        ) : null}
+        {section.title}
+      </Heading>
       <Text style={[styles.sectionCount, isOverdue && styles.sectionCountOverdue]}>
         {section.data.length}
       </Text>
@@ -105,14 +129,28 @@ function ReminderCard({
   onPress: () => void;
 }) {
   const isOverdue = type === 'overdue';
+  const relativeDate = relativeDateLabel(reminder.expiration_date);
+  const cardLabel = `${reminder.title}, ${relativeDate}${
+    reminder.status === 'snoozed' ? ', snoozed' : ''
+  }`;
+
   return (
     <TouchableOpacity
       style={[styles.card, isOverdue && styles.cardOverdue]}
       onPress={onPress}
       activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={cardLabel}
+      accessibilityHint="Opens reminder details"
     >
       <View style={styles.cardLeft}>
-        <Text style={styles.cardIcon}>{CATEGORY_ICONS[reminder.category]}</Text>
+        <Text
+          style={styles.cardIcon}
+          accessibilityElementsHidden={true}
+          importantForAccessibility="no"
+        >
+          {CATEGORY_ICONS[reminder.category]}
+        </Text>
       </View>
       <View style={styles.cardBody}>
         <Text style={styles.cardTitle} numberOfLines={1}>
@@ -121,7 +159,7 @@ function ReminderCard({
         <Text
           style={[styles.cardDate, isOverdue && styles.cardDateOverdue]}
         >
-          {relativeDateLabel(reminder.expiration_date)}
+          {relativeDate}
         </Text>
         {reminder.tags.length > 0 && (
           <View style={styles.tagRow}>
@@ -147,17 +185,25 @@ function EmptyState() {
   const router = useRouter();
   return (
     <View style={styles.emptyContainer}>
-      <Text style={{ fontSize: 56 }}>✅</Text>
-      <Text style={styles.emptyTitle}>Nothing due</Text>
+      <Text
+        style={{ fontSize: 56 }}
+        accessibilityElementsHidden={true}
+        importantForAccessibility="no"
+      >
+        ✅
+      </Text>
+      <Heading level={2} style={styles.emptyTitle}>
+        Nothing due
+      </Heading>
       <Text style={styles.emptySubtitle}>
         Tap + to add your first reminder — passport, car registration, HVAC filter, anything.
       </Text>
-      <TouchableOpacity
+      <AccessibleButton
+        variant="primary"
+        label="Add First Reminder"
         style={styles.emptyButton}
         onPress={() => router.push('/(app)/reminders/new')}
-      >
-        <Text style={styles.emptyButtonText}>Add First Reminder</Text>
-      </TouchableOpacity>
+      />
     </View>
   );
 }
@@ -170,13 +216,16 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     paddingTop: 60,
     paddingHorizontal: SPACING.lg,
     paddingBottom: SPACING.md,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+  },
+  headerText: {
+    flex: 1,
   },
   greeting: {
     fontSize: FONT.xl,
@@ -189,7 +238,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   signOutBtn: {
-    marginTop: 4,
+    paddingHorizontal: SPACING.sm,
   },
   signOutText: {
     fontSize: FONT.sm,
@@ -238,6 +287,7 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 44,
     backgroundColor: COLORS.surface,
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.sm,
@@ -345,14 +395,6 @@ const styles = StyleSheet.create({
   },
   emptyButton: {
     marginTop: SPACING.md,
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.md,
-    paddingVertical: 12,
     paddingHorizontal: SPACING.xl,
-  },
-  emptyButtonText: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: FONT.md,
   },
 });

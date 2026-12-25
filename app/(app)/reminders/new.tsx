@@ -2,12 +2,8 @@ import { useState } from 'react';
 import {
   View,
   Text,
-  TextInput,
-  TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
-  ActivityIndicator,
   Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -15,6 +11,13 @@ import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/dat
 import { useAuth } from '../../../src/hooks/useAuth';
 import { createReminder } from '../../../src/services/reminders';
 import { scheduleAllNotifications } from '../../../src/services/notifications';
+import {
+  AccessibleButton,
+  FormField,
+  Heading,
+  InlineAlert,
+  SelectableChip,
+} from '../../../src/components';
 import {
   ALL_CATEGORIES,
   CATEGORY_ICONS,
@@ -37,7 +40,15 @@ export default function NewReminderScreen() {
   });
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [tagsInput, setTagsInput] = useState('');
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const formattedDate = expirationDate.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
 
   function onDateChange(_: DateTimePickerEvent, selected?: Date) {
     if (Platform.OS === 'android') setShowDatePicker(false);
@@ -46,10 +57,14 @@ export default function NewReminderScreen() {
 
   async function handleSave() {
     if (!title.trim()) {
-      Alert.alert('Title required', 'Please enter a title for your reminder.');
+      setTitleError('Please enter a title for your reminder.');
+      setFormError('Please enter a title for your reminder.');
       return;
     }
     if (!user) return;
+
+    setTitleError(null);
+    setFormError(null);
 
     const tags = tagsInput
       .split(',')
@@ -71,7 +86,7 @@ export default function NewReminderScreen() {
 
       router.back();
     } catch (e: unknown) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Could not create reminder');
+      setFormError(e instanceof Error ? e.message : 'Could not create reminder');
     } finally {
       setLoading(false);
     }
@@ -81,37 +96,52 @@ export default function NewReminderScreen() {
     <View style={styles.container}>
       {/* Navbar */}
       <View style={styles.nav}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.navBack}>
-          <Text style={styles.navBackText}>Cancel</Text>
-        </TouchableOpacity>
-        <Text style={styles.navTitle}>New Reminder</Text>
-        <TouchableOpacity
+        <AccessibleButton
+          variant="ghost"
+          label="Cancel"
+          onPress={() => router.back()}
+          style={styles.navBack}
+          textStyle={styles.navBackText}
+        />
+        <Heading level={1} style={styles.navTitle}>
+          New Reminder
+        </Heading>
+        <AccessibleButton
+          variant="ghost"
+          label="Save"
+          loading={loading}
+          disabled={!title.trim()}
           onPress={handleSave}
-          disabled={loading || !title.trim()}
-          style={[styles.navSave, (!title.trim() || loading) && styles.navSaveDisabled]}
-        >
-          {loading ? (
-            <ActivityIndicator color={COLORS.primary} size="small" />
-          ) : (
-            <Text style={styles.navSaveText}>Save</Text>
-          )}
-        </TouchableOpacity>
+          style={styles.navSave}
+          textStyle={styles.navSaveText}
+        />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {/* Title */}
-        <View style={styles.field}>
-          <Text style={styles.label}>Title *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="e.g. Renew passport"
-            placeholderTextColor={COLORS.textMuted}
-            value={title}
-            onChangeText={setTitle}
-            maxLength={120}
-            editable={!loading}
+        {formError ? (
+          <InlineAlert
+            variant="error"
+            title="Could not save reminder"
+            message={formError}
+            onDismiss={() => setFormError(null)}
           />
-        </View>
+        ) : null}
+
+        {/* Title */}
+        <FormField
+          label="Title"
+          required
+          error={titleError}
+          placeholder="e.g. Renew passport"
+          value={title}
+          onChangeText={(text) => {
+            setTitle(text);
+            if (titleError) setTitleError(null);
+            if (formError) setFormError(null);
+          }}
+          maxLength={120}
+          editable={!loading}
+        />
 
         {/* Category */}
         <View style={styles.field}>
@@ -119,16 +149,13 @@ export default function NewReminderScreen() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <View style={styles.categoryRow}>
               {ALL_CATEGORIES.map((cat) => (
-                <TouchableOpacity
+                <SelectableChip
                   key={cat}
-                  style={[styles.categoryChip, category === cat && styles.categoryChipSelected]}
+                  icon={CATEGORY_ICONS[cat]}
+                  label={CATEGORY_LABELS[cat]}
+                  selected={category === cat}
                   onPress={() => setCategory(cat)}
-                >
-                  <Text style={styles.catIcon}>{CATEGORY_ICONS[cat]}</Text>
-                  <Text style={[styles.catLabel, category === cat && styles.catLabelSelected]}>
-                    {CATEGORY_LABELS[cat]}
-                  </Text>
-                </TouchableOpacity>
+                />
               ))}
             </View>
           </ScrollView>
@@ -137,19 +164,21 @@ export default function NewReminderScreen() {
         {/* Expiration date */}
         <View style={styles.field}>
           <Text style={styles.label}>Expiration / Deadline</Text>
-          <TouchableOpacity
+          <AccessibleButton
+            accessibilityLabel={`Expiration date: ${formattedDate}`}
+            accessibilityHint="Opens date picker"
             style={styles.dateButton}
             onPress={() => setShowDatePicker(true)}
           >
-            <Text style={styles.dateButtonText}>
-              {expirationDate.toLocaleDateString('en-US', {
-                month: 'long',
-                day: 'numeric',
-                year: 'numeric',
-              })}
+            <Text style={styles.dateButtonText}>{formattedDate}</Text>
+            <Text
+              style={styles.dateButtonIcon}
+              accessibilityElementsHidden={true}
+              importantForAccessibility="no"
+            >
+              📅
             </Text>
-            <Text style={styles.dateButtonIcon}>📅</Text>
-          </TouchableOpacity>
+          </AccessibleButton>
 
           {(showDatePicker || Platform.OS === 'ios') && (
             <DateTimePicker
@@ -163,38 +192,33 @@ export default function NewReminderScreen() {
         </View>
 
         {/* Description */}
-        <View style={styles.field}>
-          <Text style={styles.label}>Description (optional)</Text>
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="Any notes about this reminder..."
-            placeholderTextColor={COLORS.textMuted}
-            value={description}
-            onChangeText={setDescription}
-            multiline
-            numberOfLines={3}
-            editable={!loading}
-          />
-        </View>
+        <FormField
+          label="Description (optional)"
+          placeholder="Any notes about this reminder..."
+          value={description}
+          onChangeText={setDescription}
+          multiline
+          numberOfLines={3}
+          editable={!loading}
+        />
 
         {/* Tags */}
-        <View style={styles.field}>
-          <Text style={styles.label}>Tags (optional, comma-separated)</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="e.g. travel, documents, urgent"
-            placeholderTextColor={COLORS.textMuted}
-            value={tagsInput}
-            onChangeText={setTagsInput}
-            autoCapitalize="none"
-            editable={!loading}
-          />
-        </View>
+        <FormField
+          label="Tags (optional, comma-separated)"
+          placeholder="e.g. travel, documents, urgent"
+          value={tagsInput}
+          onChangeText={setTagsInput}
+          autoCapitalize="none"
+          editable={!loading}
+        />
 
         {/* Intervals preview */}
         <View style={styles.infoBox}>
           <Text style={styles.infoTitle}>
-            {CATEGORY_ICONS[category]} Reminder schedule for{' '}
+            <Text accessibilityElementsHidden={true} importantForAccessibility="no">
+              {CATEGORY_ICONS[category]}{' '}
+            </Text>
+            Reminder schedule for{' '}
             <Text style={{ fontWeight: '800' }}>{CATEGORY_LABELS[category]}</Text>
           </Text>
           <Text style={styles.infoBody}>
@@ -209,12 +233,12 @@ export default function NewReminderScreen() {
 function getIntervalPreview(category: ReminderCategory): string {
   const intervals: Record<ReminderCategory, number[]> = {
     identity: [180, 90, 60, 30, 14, 7, 3, 1],
-    vehicle:  [60, 30, 14, 7, 3, 1],
-    health:   [30, 14, 7, 3, 1],
-    finance:  [30, 14, 7, 1],
-    home:     [90, 30, 7, 1],
-    legal:    [90, 30, 14, 7, 1],
-    custom:   [30, 7, 1],
+    vehicle: [60, 30, 14, 7, 3, 1],
+    health: [30, 14, 7, 3, 1],
+    finance: [30, 14, 7, 1],
+    home: [90, 30, 7, 1],
+    legal: [90, 30, 14, 7, 1],
+    custom: [30, 7, 1],
   };
   return intervals[category].join(', ');
 }
@@ -237,6 +261,8 @@ const styles = StyleSheet.create({
   },
   navBack: {
     minWidth: 60,
+    alignItems: 'flex-start',
+    paddingHorizontal: 0,
   },
   navBackText: {
     color: COLORS.textMuted,
@@ -250,9 +276,7 @@ const styles = StyleSheet.create({
   navSave: {
     minWidth: 60,
     alignItems: 'flex-end',
-  },
-  navSaveDisabled: {
-    opacity: 0.4,
+    paddingHorizontal: 0,
   },
   navSaveText: {
     color: COLORS.primary,
@@ -271,50 +295,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.text,
   },
-  input: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
-    fontSize: FONT.md,
-    color: COLORS.text,
-  },
-  textArea: {
-    minHeight: 80,
-    textAlignVertical: 'top',
-  },
   categoryRow: {
     flexDirection: 'row',
     gap: SPACING.sm,
     paddingVertical: SPACING.xs,
-  },
-  categoryChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.full,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  categoryChipSelected: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primaryLight,
-  },
-  catIcon: {
-    fontSize: 16,
-  },
-  catLabel: {
-    fontSize: FONT.sm,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-  },
-  catLabelSelected: {
-    color: COLORS.primary,
   },
   dateButton: {
     flexDirection: 'row',

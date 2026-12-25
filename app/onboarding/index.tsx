@@ -2,25 +2,34 @@ import { useState } from 'react';
 import {
   View,
   Text,
-  TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
-  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/hooks/useAuth';
 import { useNotifications } from '../../src/hooks/useNotifications';
 import { supabase } from '../../src/lib/supabase';
 import {
+  AccessibleButton,
+  Heading,
+  InlineAlert,
+  SelectableChip,
+} from '../../src/components';
+import {
   ALL_CATEGORIES,
   CATEGORY_ICONS,
   CATEGORY_LABELS,
   type ReminderCategory,
 } from '../../src/types';
-import { COLORS, SPACING, RADIUS, FONT } from '../../src/utils/theme';
+import { COLORS, SPACING, FONT } from '../../src/utils/theme';
 
 const TOTAL_STEPS = 3;
+
+interface OnboardingStatus {
+  variant: 'warning' | 'error';
+  title: string;
+  message: string;
+}
 
 export default function OnboardingScreen() {
   const router = useRouter();
@@ -29,7 +38,7 @@ export default function OnboardingScreen() {
 
   const [step, setStep] = useState(1);
   const [selectedCategories, setSelectedCategories] = useState<ReminderCategory[]>([]);
-  const [notifGranted, setNotifGranted] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<OnboardingStatus | null>(null);
   const [loading, setLoading] = useState(false);
 
   function toggleCategory(cat: ReminderCategory) {
@@ -39,14 +48,14 @@ export default function OnboardingScreen() {
   }
 
   async function handleEnableNotifications() {
+    setStatusMessage(null);
     const granted = await requestPermissions();
-    setNotifGranted(granted);
     if (!granted) {
-      Alert.alert(
-        'Notifications off',
-        'You can enable them later in Settings → Notifications.',
-        [{ text: 'OK' }]
-      );
+      setStatusMessage({
+        variant: 'warning',
+        title: 'Notifications off',
+        message: 'You can enable them later in Settings → Notifications.',
+      });
     }
     await finishOnboarding(granted);
   }
@@ -55,15 +64,22 @@ export default function OnboardingScreen() {
     if (!user) return;
     setLoading(true);
     try {
-      await supabase.from('profiles').update({
-        onboarding_completed: true,
-        selected_categories: selectedCategories,
-        notification_channels: notifEnabled ? ['push'] : [],
-      }).eq('id', user.id);
+      await supabase
+        .from('profiles')
+        .update({
+          onboarding_completed: true,
+          selected_categories: selectedCategories,
+          notification_channels: notifEnabled ? ['push'] : [],
+        })
+        .eq('id', user.id);
       await refreshProfile();
       router.replace('/(app)');
     } catch {
-      Alert.alert('Error', 'Could not save your preferences. Please try again.');
+      setStatusMessage({
+        variant: 'error',
+        title: 'Error',
+        message: 'Could not save your preferences. Please try again.',
+      });
     } finally {
       setLoading(false);
     }
@@ -72,7 +88,13 @@ export default function OnboardingScreen() {
   return (
     <View style={styles.container}>
       {/* Progress bar */}
-      <View style={styles.progressRow}>
+      <View
+        style={styles.progressRow}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel={`Step ${step} of ${TOTAL_STEPS}`}
+        accessibilityValue={{ min: 1, max: TOTAL_STEPS, now: step }}
+      >
         {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
           <View
             key={i}
@@ -84,7 +106,9 @@ export default function OnboardingScreen() {
       {/* Step 1 — Pick categories */}
       {step === 1 && (
         <ScrollView contentContainerStyle={styles.stepContent}>
-          <Text style={styles.stepTitle}>What do you want to track?</Text>
+          <Heading level={1} style={styles.stepTitle}>
+            What do you want to track?
+          </Heading>
           <Text style={styles.stepSubtitle}>
             Pick the life areas you care about. You can always change this later.
           </Text>
@@ -93,39 +117,33 @@ export default function OnboardingScreen() {
             {ALL_CATEGORIES.map((cat) => {
               const selected = selectedCategories.includes(cat);
               return (
-                <TouchableOpacity
+                <SelectableChip
                   key={cat}
-                  style={[styles.categoryChip, selected && styles.categoryChipSelected]}
+                  icon={CATEGORY_ICONS[cat]}
+                  label={CATEGORY_LABELS[cat]}
+                  selected={selected}
                   onPress={() => toggleCategory(cat)}
-                >
-                  <Text style={styles.categoryIcon}>{CATEGORY_ICONS[cat]}</Text>
-                  <Text
-                    style={[
-                      styles.categoryLabel,
-                      selected && styles.categoryLabelSelected,
-                    ]}
-                  >
-                    {CATEGORY_LABELS[cat]}
-                  </Text>
-                </TouchableOpacity>
+                />
               );
             })}
           </View>
 
-          <TouchableOpacity
-            style={[styles.button, selectedCategories.length === 0 && styles.buttonDisabled]}
+          <AccessibleButton
+            variant="primary"
+            label="Continue"
             onPress={() => setStep(2)}
             disabled={selectedCategories.length === 0}
-          >
-            <Text style={styles.buttonText}>Continue</Text>
-          </TouchableOpacity>
+            style={styles.button}
+          />
         </ScrollView>
       )}
 
       {/* Step 2 — How it works */}
       {step === 2 && (
         <View style={styles.stepContent}>
-          <Text style={styles.stepTitle}>How Lifestream works</Text>
+          <Heading level={1} style={styles.stepTitle}>
+            How Lifestream works
+          </Heading>
           <Text style={styles.stepSubtitle}>
             Add a deadline once. We handle the rest — escalating reminders until you act.
           </Text>
@@ -137,7 +155,13 @@ export default function OnboardingScreen() {
               { icon: '✅', label: 'One-tap complete', desc: 'Mark done and reset — or set the next cycle' },
             ].map((f) => (
               <View key={f.label} style={styles.featureRow}>
-                <Text style={styles.featureIcon}>{f.icon}</Text>
+                <Text
+                  style={styles.featureIcon}
+                  accessibilityElementsHidden={true}
+                  importantForAccessibility="no"
+                >
+                  {f.icon}
+                </Text>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.featureLabel}>{f.label}</Text>
                   <Text style={styles.featureDesc}>{f.desc}</Text>
@@ -146,43 +170,61 @@ export default function OnboardingScreen() {
             ))}
           </View>
 
-          <TouchableOpacity style={styles.button} onPress={() => setStep(3)}>
-            <Text style={styles.buttonText}>Got it</Text>
-          </TouchableOpacity>
+          <AccessibleButton
+            variant="primary"
+            label="Got it"
+            onPress={() => setStep(3)}
+            style={styles.button}
+          />
         </View>
       )}
 
       {/* Step 3 — Notifications */}
       {step === 3 && (
         <View style={styles.stepContent}>
-          <Text style={styles.stepTitle}>Enable reminders</Text>
+          <Heading level={1} style={styles.stepTitle}>
+            Enable reminders
+          </Heading>
           <Text style={styles.stepSubtitle}>
             Allow notifications so Lifestream can nudge you before deadlines hit.
           </Text>
 
+          {statusMessage ? (
+            <InlineAlert
+              variant={statusMessage.variant}
+              title={statusMessage.title}
+              message={statusMessage.message}
+              onDismiss={() => setStatusMessage(null)}
+              style={styles.statusAlert}
+            />
+          ) : null}
+
           <View style={styles.notifIllustration}>
-            <Text style={{ fontSize: 64 }}>🔔</Text>
+            <Text
+              style={{ fontSize: 64 }}
+              accessibilityElementsHidden={true}
+              importantForAccessibility="no"
+            >
+              🔔
+            </Text>
           </View>
 
-          {loading ? (
-            <ActivityIndicator color={COLORS.primary} size="large" />
-          ) : (
-            <>
-              <TouchableOpacity
-                style={styles.button}
-                onPress={handleEnableNotifications}
-              >
-                <Text style={styles.buttonText}>Enable Notifications</Text>
-              </TouchableOpacity>
+          <AccessibleButton
+            variant="primary"
+            label="Enable Notifications"
+            loading={loading}
+            onPress={handleEnableNotifications}
+            style={styles.button}
+          />
 
-              <TouchableOpacity
-                style={styles.skipButton}
-                onPress={() => finishOnboarding(false)}
-              >
-                <Text style={styles.skipText}>Skip for now</Text>
-              </TouchableOpacity>
-            </>
-          )}
+          <AccessibleButton
+            variant="ghost"
+            label="Skip for now"
+            disabled={loading}
+            onPress={() => finishOnboarding(false)}
+            style={styles.skipButton}
+            textStyle={styles.skipText}
+          />
         </View>
       )}
     </View>
@@ -227,37 +269,14 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     marginBottom: SPACING.xl,
   },
+  statusAlert: {
+    marginBottom: SPACING.md,
+  },
   categoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: SPACING.sm,
     marginBottom: SPACING.xl,
-  },
-  categoryChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.full,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  categoryChipSelected: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primaryLight,
-  },
-  categoryIcon: {
-    fontSize: 18,
-  },
-  categoryLabel: {
-    fontSize: FONT.sm,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-  },
-  categoryLabelSelected: {
-    color: COLORS.primary,
   },
   featureList: {
     gap: SPACING.lg,
@@ -287,23 +306,11 @@ const styles = StyleSheet.create({
     marginVertical: SPACING.xxl,
   },
   button: {
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.md,
     paddingVertical: 14,
-    alignItems: 'center',
     marginBottom: SPACING.md,
-  },
-  buttonDisabled: {
-    opacity: 0.4,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: FONT.md,
-    fontWeight: '700',
   },
   skipButton: {
     alignItems: 'center',
-    paddingVertical: SPACING.sm,
   },
   skipText: {
     color: COLORS.textMuted,
