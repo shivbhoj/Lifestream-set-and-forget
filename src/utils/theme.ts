@@ -1,15 +1,16 @@
 export const COLORS = {
   primary: '#2563EB',      // blue-600
   primaryLight: '#EFF6FF', // blue-50
-  danger: '#EF4444',       // red-500
+  danger: '#B91C1C',       // red-700
   dangerLight: '#FEF2F2',  // red-50
-  warning: '#F59E0B',      // amber-500
+  warning: '#B45309',      // amber-700
   warningLight: '#FFFBEB', // amber-50
-  success: '#22C55E',      // green-500
+  success: '#15803D',      // green-700
   successLight: '#F0FDF4', // green-50
   text: '#111827',         // gray-900
-  textMuted: '#6B7280',    // gray-500
+  textMuted: '#4B5563',    // gray-600
   border: '#E5E7EB',       // gray-200
+  borderStrong: '#6B7280', // gray-500
   background: '#F9FAFB',   // gray-50
   surface: '#FFFFFF',
 } as const;

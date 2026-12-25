@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: COLORS.border,
+    backgroundColor: COLORS.borderStrong,
   },
   progressDotActive: {
     backgroundColor: COLORS.primary,
@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     borderRadius: RADIUS.full,
     borderWidth: 1.5,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surface,
   },
   categoryChipSelected: {
