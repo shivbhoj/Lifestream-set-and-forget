@@ -6,7 +6,7 @@ import { COLORS } from '../src/utils/theme';
 export default function SplashScreen() {
   return (
     <View style={styles.container}>
-      <ActivityIndicator size="large" color={COLORS.primary} />
+      <ActivityIndicator size="large" color={COLORS.surface} />
     </View>
   );
 }

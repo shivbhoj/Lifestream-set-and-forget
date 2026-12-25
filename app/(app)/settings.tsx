@@ -103,7 +103,7 @@ export default function SettingsScreen() {
               <Switch
                 value={escalationEnabled}
                 onValueChange={toggleEscalation}
-                trackColor={{ false: COLORS.border, true: COLORS.primary }}
+                trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
                 thumbColor="#fff"
               />
             )}
